@@ -28,11 +28,13 @@ func main() {
 	print(time.Since(start).String())
 	randomSimulation.Print()
 	println("--------------------------------")
-	start = time.Now()
+
 	//err := randomSimulation.SuccessfulHeatMap.Upload()
 	//if err != nil {
 	//	print("error uploading heatmap:", err)
 	//}
+	start = time.Now()
+
 	mdl := model.NewWeightModel(randomSimulation.SuccessfulHeatMap)
 	err := model.RunSimulations(mdl, size, count)
 	if err != nil {
@@ -40,4 +42,19 @@ func main() {
 	}
 	fmt.Print("Симуляция заняла:")
 	print(time.Since(start).String())
+	println()
+	println("--------------------------------")
+	start = time.Now()
+	mdlOne := model.NewWeightModel(analytics.DifferenceToHeatMap(randomSimulation.DifferenceHeatMap()))
+	err = model.RunSimulationsQuadTree(mdlOne, size, count)
+	if err != nil {
+		print("error running simulations:", err.Error())
+	}
+	fmt.Print("Симуляция заняла:")
+	println(time.Since(start).String())
+	println("Tree модель с successful heatmap")
+	err = model.RunSimulationsQuadTree(mdl, size, count)
+	if err != nil {
+		print("error running simulations:", err.Error())
+	}
 }

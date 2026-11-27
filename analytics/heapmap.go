@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 )
 
-const differenceScale uint64 = 1000
+const differenceScale uint64 = 100_000
 
 type HeatMap struct {
 	Cells [][]atomic.Uint64
@@ -216,32 +216,78 @@ func (s *Simulation) DifferenceHeatMap() [][]uint64 {
 	failedRuns := totalRuns - successRuns
 
 	size := len(s.SuccessfulHeatMap.Cells)
-	result := make([][]uint64, size)
+	rawDiff := make([][]float64, size)
+
+	if successRuns == 0 || failedRuns == 0 {
+		return make([][]uint64, size)
+	}
+
+	var minDiff, maxDiff float64
+	first := true
 
 	for y := 0; y < size; y++ {
 		rowSize := len(s.SuccessfulHeatMap.Cells[y])
-		result[y] = make([]uint64, rowSize)
-
-		if successRuns == 0 || failedRuns == 0 {
-			continue
-		}
+		rawDiff[y] = make([]float64, rowSize)
 
 		for x := 0; x < rowSize; x++ {
 			successProb := float64(s.SuccessfulHeatMap.Cells[y][x].Load()) / float64(successRuns)
 			failedProb := float64(s.FailedHeatMap.Cells[y][x].Load()) / float64(failedRuns)
 
-			difference := successProb - failedProb
-			if difference <= 0 {
-				continue
-			}
+			diff := successProb - failedProb
+			rawDiff[y][x] = diff
 
-			result[y][x] = uint64(difference*float64(differenceScale) + 0.5)
+			if first || diff < minDiff {
+				minDiff = diff
+			}
+			if first || diff > maxDiff {
+				maxDiff = diff
+			}
+			first = false
+		}
+	}
+
+	result := make([][]uint64, size)
+	span := maxDiff - minDiff
+
+	// baseline ∈ (0, 1): насколько сильно мы доверяем разнице.
+	// 0.3 означает, что даже самая «неудачная» клетка получит вес 0.3, а лучшая — 1.0.
+	const baseline = 0.3
+
+	for y := 0; y < size; y++ {
+		rowSize := len(rawDiff[y])
+		result[y] = make([]uint64, rowSize)
+
+		for x := 0; x < rowSize; x++ {
+			var norm float64
+			if span > 0 {
+				// Переводим diff из [minDiff, maxDiff] в [baseline, 1.0]
+				norm = baseline + (1.0-baseline)*((rawDiff[y][x]-minDiff)/span)
+			} else {
+				norm = 1.0
+			}
+			result[y][x] = uint64(norm*float64(differenceScale) + 0.5)
 		}
 	}
 
 	return result
 }
+func DifferenceToHeatMap(diff [][]uint64) *HeatMap {
+	hm := NewHeatMap(len(diff))
 
+	for y, row := range diff {
+		if y >= len(hm.Cells) {
+			break
+		}
+		if len(row) != len(hm.Cells[y]) {
+			hm.Cells[y] = make([]atomic.Uint64, len(row))
+		}
+		for x, value := range row {
+			hm.Cells[y][x].Store(value)
+		}
+	}
+
+	return hm
+}
 func canonicalKey(board *engine.Board) string {
 	n := len(board.Cells)
 	var best string
