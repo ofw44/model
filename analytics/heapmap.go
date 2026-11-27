@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 )
 
+const differenceScale uint64 = 1000
+
 type HeatMap struct {
 	Cells [][]atomic.Uint64
 }
@@ -45,10 +47,9 @@ func (h *HeatMap) AddFirstQueen(board *engine.Board) {
 }
 
 func (h *HeatMap) Normalize() [][]float64 {
-	size := len(h.Cells)
-	normalized := make([][]float64, size)
-
+	normalized := make([][]float64, len(h.Cells))
 	var max uint64
+
 	for y := range h.Cells {
 		normalized[y] = make([]float64, len(h.Cells[y]))
 		for x := range h.Cells[y] {
@@ -125,8 +126,9 @@ func (h *HeatMap) Upload() error {
 type Simulation struct {
 	Name              string
 	HeatMap           *HeatMap // все ферзи всех запусков
-	FirstQueenSuccess *HeatMap // первый ферзь только успешных запусков
-	SuccessfulHeatMap *HeatMap
+	SuccessfulHeatMap *HeatMap // ферзи успешных запусков
+	FailedHeatMap     *HeatMap // ферзи неудачных запусков
+	FirstQueenSuccess *HeatMap // первый ферзь успешных запусков
 	Unique            sync.Map
 
 	BoardCount   atomic.Uint64
@@ -141,6 +143,7 @@ func NewSimulation(name string, size int) *Simulation {
 		Name:              name,
 		HeatMap:           NewHeatMap(size),
 		SuccessfulHeatMap: NewHeatMap(size),
+		FailedHeatMap:     NewHeatMap(size),
 		FirstQueenSuccess: NewHeatMap(size),
 		outcomes:          make(map[int8]uint64),
 	}
@@ -154,13 +157,19 @@ func (s *Simulation) Run(
 	makeBoard func() *engine.Board,
 	simulate func(*engine.Board),
 ) {
+	if count <= 0 || workers <= 0 {
+		return
+	}
+
 	jobs := make(chan struct{}, workers)
 	var wg sync.WaitGroup
 
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
+
 		go func() {
 			defer wg.Done()
+
 			for range jobs {
 				board := makeBoard()
 				simulate(board)
@@ -175,13 +184,14 @@ func (s *Simulation) Run(
 					s.SuccessCount.Add(1)
 					s.SuccessfulHeatMap.AddBoard(board)
 					s.FirstQueenSuccess.AddFirstQueen(board)
+				} else {
+					s.FailedHeatMap.AddBoard(board)
 				}
 
 				s.HeatMap.AddBoard(board)
 
 				key := canonicalKey(board)
 				s.Unique.LoadOrStore(key, struct{}{})
-
 			}
 		}()
 	}
@@ -189,8 +199,47 @@ func (s *Simulation) Run(
 	for i := 0; i < count; i++ {
 		jobs <- struct{}{}
 	}
+
 	close(jobs)
 	wg.Wait()
+}
+
+// DifferenceHeatMap отдельно нормализует карты успешных и неудачных запусков,
+// затем вычитает неудачную карту из успешной.
+//
+// Нормализованные значения лежат в диапазоне [0, 1].
+// Отрицательная разность обрезается до 0, так как результат хранится в uint64.
+// Для сохранения дробной части разность умножается на differenceScale.
+func (s *Simulation) DifferenceHeatMap() [][]uint64 {
+	totalRuns := s.BoardCount.Load()
+	successRuns := s.SuccessCount.Load()
+	failedRuns := totalRuns - successRuns
+
+	size := len(s.SuccessfulHeatMap.Cells)
+	result := make([][]uint64, size)
+
+	for y := 0; y < size; y++ {
+		rowSize := len(s.SuccessfulHeatMap.Cells[y])
+		result[y] = make([]uint64, rowSize)
+
+		if successRuns == 0 || failedRuns == 0 {
+			continue
+		}
+
+		for x := 0; x < rowSize; x++ {
+			successProb := float64(s.SuccessfulHeatMap.Cells[y][x].Load()) / float64(successRuns)
+			failedProb := float64(s.FailedHeatMap.Cells[y][x].Load()) / float64(failedRuns)
+
+			difference := successProb - failedProb
+			if difference <= 0 {
+				continue
+			}
+
+			result[y][x] = uint64(difference*float64(differenceScale) + 0.5)
+		}
+	}
+
+	return result
 }
 
 func canonicalKey(board *engine.Board) string {
@@ -205,15 +254,18 @@ func canonicalKey(board *engine.Board) string {
 				if value <= 0 {
 					continue
 				}
+
 				tx, ty := transformCoord(x, y, n, transform)
 				cells[ty*n+tx] = 1
 			}
 		}
+
 		key := string(cells)
 		if transform == 0 || key < best {
 			best = key
 		}
 	}
+
 	return best
 }
 
@@ -251,6 +303,11 @@ func (s *Simulation) Print() {
 
 	printHeatMap("Все ферзи во всех запусках:", s.HeatMap)
 	printHeatMap("Все ферзи в успешных запусках:", s.SuccessfulHeatMap)
+	printHeatMap("Все ферзи в неудачных запусках:", s.FailedHeatMap)
+	printDifferenceHeatMap(
+		"Разность нормализованных карт: успешные минус неудачные:",
+		s.DifferenceHeatMap(),
+	)
 	printHeatMap("Первый ферзь в успешных запусках:", s.FirstQueenSuccess)
 
 	s.outcomesMu.Lock()
@@ -275,10 +332,12 @@ func (s *Simulation) Print() {
 
 func (s *Simulation) uniqueCount() uint64 {
 	var count uint64
+
 	s.Unique.Range(func(_, _ any) bool {
 		count++
 		return true
 	})
+
 	return count
 }
 
@@ -346,6 +405,48 @@ func printHeatMap(title string, h *HeatMap) {
 
 			if useColor && maxCount > 0 {
 				r, g, b := heatColor(float64(value) / float64(maxCount))
+				fmt.Printf("\x1b[38;2;%d;%d;%dm%s\x1b[0m", r, g, b, text)
+			} else {
+				fmt.Print(text)
+			}
+		}
+		fmt.Println()
+	}
+}
+
+func printDifferenceHeatMap(title string, cells [][]uint64) {
+	fmt.Println("\n" + title)
+
+	cellWidth := 1
+	var maxVal uint64
+
+	for _, row := range cells {
+		for _, value := range row {
+			if value > maxVal {
+				maxVal = value
+			}
+			if width := len(fmt.Sprint(value)); width > cellWidth {
+				cellWidth = width
+			}
+		}
+	}
+
+	useColor := os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
+
+	for _, row := range cells {
+		for x, value := range row {
+			if x > 0 {
+				fmt.Print(" ")
+			}
+
+			text := fmt.Sprintf("%*d", cellWidth, value)
+
+			if useColor {
+				var intensity float64
+				if maxVal > 0 {
+					intensity = float64(value) / float64(maxVal)
+				}
+				r, g, b := heatColor(intensity)
 				fmt.Printf("\x1b[38;2;%d;%d;%dm%s\x1b[0m", r, g, b, text)
 			} else {
 				fmt.Print(text)
