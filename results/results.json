@@ -1,0 +1,544 @@
+{
+  "config": {
+    "size": 20,
+    "runs": 1000000,
+    "workers": 32,
+    "seed": 42,
+    "alpha": 1,
+    "series": [
+      1000,
+      10000,
+      100000,
+      1000000,
+      10000000
+    ],
+    "upscale_to": 100,
+    "upscale_runs": 5000,
+    "reuse_weights": false
+  },
+  "random": {
+    "boards": 1000000,
+    "success": 2457,
+    "success_rate": 0.002457,
+    "unique": 2457,
+    "elapsed_seconds": 6.19000706,
+    "outcomes": {
+      "14": 33,
+      "15": 3208,
+      "16": 86502,
+      "17": 406173,
+      "18": 414144,
+      "19": 87483,
+      "20": 2457
+    }
+  },
+  "weight_files": [
+    "results/weights/success_20.json",
+    "results/weights/aggregated_success_20.json",
+    "results/weights/difference_20.json",
+    "results/weights/difference_20_up_100.json"
+  ],
+  "series": [
+    {
+      "count": 1000,
+      "strategy": "uniform",
+      "weight_kind": "uniform",
+      "success": 2,
+      "success_rate": 0.002,
+      "mean_queens": 17.465,
+      "median_queens": 17,
+      "p90_queens": 18,
+      "min_queens": 15,
+      "max_queens": 20,
+      "elapsed_seconds": 0.009853394,
+      "outcomes": {
+        "15": 2,
+        "16": 90,
+        "17": 442,
+        "18": 375,
+        "19": 89,
+        "20": 2
+      }
+    },
+    {
+      "count": 1000,
+      "strategy": "aggregated_success",
+      "weight_kind": "aggregated_success",
+      "success": 3,
+      "success_rate": 0.003,
+      "mean_queens": 17.56,
+      "median_queens": 18,
+      "p90_queens": 19,
+      "min_queens": 15,
+      "max_queens": 20,
+      "elapsed_seconds": 0.010173315,
+      "outcomes": {
+        "15": 2,
+        "16": 72,
+        "17": 395,
+        "18": 429,
+        "19": 99,
+        "20": 3
+      }
+    },
+    {
+      "count": 1000,
+      "strategy": "success",
+      "weight_kind": "success",
+      "success": 2,
+      "success_rate": 0.002,
+      "mean_queens": 17.548,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 15,
+      "max_queens": 20,
+      "elapsed_seconds": 0.01133182,
+      "outcomes": {
+        "15": 1,
+        "16": 68,
+        "17": 413,
+        "18": 420,
+        "19": 96,
+        "20": 2
+      }
+    },
+    {
+      "count": 1000,
+      "strategy": "difference",
+      "weight_kind": "difference",
+      "success": 0,
+      "success_rate": 0,
+      "mean_queens": 17.526,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 15,
+      "max_queens": 19,
+      "elapsed_seconds": 0.009462327,
+      "outcomes": {
+        "15": 6,
+        "16": 75,
+        "17": 402,
+        "18": 421,
+        "19": 96
+      }
+    },
+    {
+      "count": 10000,
+      "strategy": "uniform",
+      "weight_kind": "uniform",
+      "success": 19,
+      "success_rate": 0.0019,
+      "mean_queens": 17.5056,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 15,
+      "max_queens": 20,
+      "elapsed_seconds": 0.107242506,
+      "outcomes": {
+        "15": 35,
+        "16": 849,
+        "17": 4088,
+        "18": 4100,
+        "19": 909,
+        "20": 19
+      }
+    },
+    {
+      "count": 10000,
+      "strategy": "aggregated_success",
+      "weight_kind": "aggregated_success",
+      "success": 29,
+      "success_rate": 0.0029,
+      "mean_queens": 17.5479,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 15,
+      "max_queens": 20,
+      "elapsed_seconds": 0.092852515,
+      "outcomes": {
+        "15": 22,
+        "16": 757,
+        "17": 3949,
+        "18": 4293,
+        "19": 950,
+        "20": 29
+      }
+    },
+    {
+      "count": 10000,
+      "strategy": "success",
+      "weight_kind": "success",
+      "success": 33,
+      "success_rate": 0.0033,
+      "mean_queens": 17.5453,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 15,
+      "max_queens": 20,
+      "elapsed_seconds": 0.086529823,
+      "outcomes": {
+        "15": 24,
+        "16": 773,
+        "17": 3952,
+        "18": 4261,
+        "19": 957,
+        "20": 33
+      }
+    },
+    {
+      "count": 10000,
+      "strategy": "difference",
+      "weight_kind": "difference",
+      "success": 42,
+      "success_rate": 0.0042,
+      "mean_queens": 17.561,
+      "median_queens": 18,
+      "p90_queens": 19,
+      "min_queens": 15,
+      "max_queens": 20,
+      "elapsed_seconds": 0.082481388,
+      "outcomes": {
+        "15": 26,
+        "16": 763,
+        "17": 3848,
+        "18": 4343,
+        "19": 978,
+        "20": 42
+      }
+    },
+    {
+      "count": 100000,
+      "strategy": "uniform",
+      "weight_kind": "uniform",
+      "success": 234,
+      "success_rate": 0.00234,
+      "mean_queens": 17.50192,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 14,
+      "max_queens": 20,
+      "elapsed_seconds": 0.841227591,
+      "outcomes": {
+        "14": 2,
+        "15": 328,
+        "16": 8576,
+        "17": 40737,
+        "18": 41518,
+        "19": 8605,
+        "20": 234
+      }
+    },
+    {
+      "count": 100000,
+      "strategy": "aggregated_success",
+      "weight_kind": "aggregated_success",
+      "success": 277,
+      "success_rate": 0.00277,
+      "mean_queens": 17.55394,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 14,
+      "max_queens": 20,
+      "elapsed_seconds": 0.846295543,
+      "outcomes": {
+        "14": 1,
+        "15": 264,
+        "16": 7592,
+        "17": 38855,
+        "18": 43336,
+        "19": 9675,
+        "20": 277
+      }
+    },
+    {
+      "count": 100000,
+      "strategy": "success",
+      "weight_kind": "success",
+      "success": 276,
+      "success_rate": 0.00276,
+      "mean_queens": 17.54828,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 15,
+      "max_queens": 20,
+      "elapsed_seconds": 0.831017684,
+      "outcomes": {
+        "15": 256,
+        "16": 7689,
+        "17": 39266,
+        "18": 42825,
+        "19": 9688,
+        "20": 276
+      }
+    },
+    {
+      "count": 100000,
+      "strategy": "difference",
+      "weight_kind": "difference",
+      "success": 289,
+      "success_rate": 0.00289,
+      "mean_queens": 17.54452,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 14,
+      "max_queens": 20,
+      "elapsed_seconds": 0.816839185,
+      "outcomes": {
+        "14": 2,
+        "15": 245,
+        "16": 7699,
+        "17": 39474,
+        "18": 42802,
+        "19": 9489,
+        "20": 289
+      }
+    },
+    {
+      "count": 1000000,
+      "strategy": "uniform",
+      "weight_kind": "uniform",
+      "success": 2398,
+      "success_rate": 0.002398,
+      "mean_queens": 17.504045,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 13,
+      "max_queens": 20,
+      "elapsed_seconds": 8.148250593,
+      "outcomes": {
+        "13": 1,
+        "14": 20,
+        "15": 3216,
+        "16": 86096,
+        "17": 406458,
+        "18": 414179,
+        "19": 87632,
+        "20": 2398
+      }
+    },
+    {
+      "count": 1000000,
+      "strategy": "aggregated_success",
+      "weight_kind": "aggregated_success",
+      "success": 3010,
+      "success_rate": 0.00301,
+      "mean_queens": 17.555577,
+      "median_queens": 18,
+      "p90_queens": 19,
+      "min_queens": 14,
+      "max_queens": 20,
+      "elapsed_seconds": 8.249788929,
+      "outcomes": {
+        "14": 14,
+        "15": 2523,
+        "16": 74774,
+        "17": 390685,
+        "18": 431579,
+        "19": 97415,
+        "20": 3010
+      }
+    },
+    {
+      "count": 1000000,
+      "strategy": "success",
+      "weight_kind": "success",
+      "success": 2885,
+      "success_rate": 0.002885,
+      "mean_queens": 17.546005,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 14,
+      "max_queens": 20,
+      "elapsed_seconds": 8.110022066,
+      "outcomes": {
+        "14": 18,
+        "15": 2791,
+        "16": 76952,
+        "17": 392928,
+        "18": 428914,
+        "19": 95512,
+        "20": 2885
+      }
+    },
+    {
+      "count": 1000000,
+      "strategy": "difference",
+      "weight_kind": "difference",
+      "success": 2943,
+      "success_rate": 0.002943,
+      "mean_queens": 17.549055,
+      "median_queens": 18,
+      "p90_queens": 19,
+      "min_queens": 14,
+      "max_queens": 20,
+      "elapsed_seconds": 7.97702927,
+      "outcomes": {
+        "14": 12,
+        "15": 2723,
+        "16": 76811,
+        "17": 392167,
+        "18": 428169,
+        "19": 97175,
+        "20": 2943
+      }
+    },
+    {
+      "count": 10000000,
+      "strategy": "uniform",
+      "weight_kind": "uniform",
+      "success": 24445,
+      "success_rate": 0.0024445,
+      "mean_queens": 17.5035468,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 14,
+      "max_queens": 20,
+      "elapsed_seconds": 80.033941364,
+      "outcomes": {
+        "14": 190,
+        "15": 32691,
+        "16": 861662,
+        "17": 4065490,
+        "18": 4141297,
+        "19": 874225,
+        "20": 24445
+      }
+    },
+    {
+      "count": 10000000,
+      "strategy": "aggregated_success",
+      "weight_kind": "aggregated_success",
+      "success": 29162,
+      "success_rate": 0.0029162,
+      "mean_queens": 17.5553657,
+      "median_queens": 18,
+      "p90_queens": 19,
+      "min_queens": 14,
+      "max_queens": 20,
+      "elapsed_seconds": 80.377810001,
+      "outcomes": {
+        "14": 127,
+        "15": 25331,
+        "16": 750650,
+        "17": 3903541,
+        "18": 4314514,
+        "19": 976675,
+        "20": 29162
+      }
+    },
+    {
+      "count": 10000000,
+      "strategy": "success",
+      "weight_kind": "success",
+      "success": 28143,
+      "success_rate": 0.0028143,
+      "mean_queens": 17.5465051,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 14,
+      "max_queens": 20,
+      "elapsed_seconds": 79.526743138,
+      "outcomes": {
+        "14": 133,
+        "15": 26408,
+        "16": 767731,
+        "17": 3933872,
+        "18": 4285858,
+        "19": 957855,
+        "20": 28143
+      }
+    },
+    {
+      "count": 10000000,
+      "strategy": "difference",
+      "weight_kind": "difference",
+      "success": 28872,
+      "success_rate": 0.0028872,
+      "mean_queens": 17.5479391,
+      "median_queens": 18,
+      "p90_queens": 18,
+      "min_queens": 14,
+      "max_queens": 20,
+      "elapsed_seconds": 79.36411114,
+      "outcomes": {
+        "14": 142,
+        "15": 27444,
+        "16": 772684,
+        "17": 3916942,
+        "18": 4287059,
+        "19": 966857,
+        "20": 28872
+      }
+    }
+  ],
+  "upscale": {
+    "from": 20,
+    "to": 100,
+    "weights_file": "results/weights/difference_20_up_100.json",
+    "evaluations": [
+      {
+        "name": "uniform_target",
+        "strategy": "flat",
+        "size": 100,
+        "runs": 5000,
+        "workers": 32,
+        "seed": 500042,
+        "success": 0,
+        "success_rate": 0,
+        "mean_queens": 94.542,
+        "median_queens": 95,
+        "p90_queens": 96,
+        "min_queens": 89,
+        "max_queens": 98,
+        "elapsed_seconds": 0.607209197,
+        "outcomes": {
+          "89": 1,
+          "90": 5,
+          "91": 32,
+          "92": 211,
+          "93": 723,
+          "94": 1428,
+          "95": 1514,
+          "96": 824,
+          "97": 234,
+          "98": 28
+        },
+        "weight_kind": "uniform"
+      },
+      {
+        "name": "difference_upscaled",
+        "strategy": "flat",
+        "size": 100,
+        "runs": 5000,
+        "workers": 32,
+        "seed": 500042,
+        "success": 0,
+        "success_rate": 0,
+        "mean_queens": 94.7534,
+        "median_queens": 95,
+        "p90_queens": 96,
+        "min_queens": 91,
+        "max_queens": 99,
+        "elapsed_seconds": 0.665667036,
+        "outcomes": {
+          "91": 16,
+          "92": 137,
+          "93": 590,
+          "94": 1309,
+          "95": 1630,
+          "96": 962,
+          "97": 302,
+          "98": 51,
+          "99": 3
+        },
+        "weight_kind": "upscaled_difference"
+      }
+    ]
+  },
+  "notes": [
+    "Динамическая нижняя граница веса удалена: веса используются как есть.",
+    "Если среди свободных клеток нет положительного веса, выполняется равномерный запасной выбор по свободным клеткам.",
+    "Карты считаются по шагам; дополнительно проверяется агрегированная карта успехов без границы.",
+    "Серия 1000…10 000 000 прогонов использует одни и те же сохранённые веса."
+  ]
+}

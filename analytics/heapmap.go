@@ -1,18 +1,17 @@
 package analytics
 
 import (
-	"encoding/json"
 	"fmt"
+	"math"
+	"math/rand"
 	"modul/engine"
 	"os"
-	"path/filepath"
 	"sort"
 	"sync"
 	"sync/atomic"
 )
 
-const differenceScale uint64 = 100_000
-
+// HeatMap — агрегированная карта попаданий ферзей в клетки.
 type HeatMap struct {
 	Cells [][]atomic.Uint64
 }
@@ -25,6 +24,10 @@ func NewHeatMap(size int) *HeatMap {
 	return &HeatMap{Cells: cells}
 }
 
+func (h *HeatMap) AddCell(x, y int) {
+	h.Cells[y][x].Add(1)
+}
+
 func (h *HeatMap) AddBoard(board *engine.Board) {
 	for y, row := range board.Cells {
 		for x, value := range row {
@@ -35,17 +38,7 @@ func (h *HeatMap) AddBoard(board *engine.Board) {
 	}
 }
 
-func (h *HeatMap) AddFirstQueen(board *engine.Board) {
-	for y, row := range board.Cells {
-		for x, value := range row {
-			if value == 1 {
-				h.Cells[y][x].Add(1)
-				return
-			}
-		}
-	}
-}
-
+// Normalize возвращает карту, нормированную на максимум.
 func (h *HeatMap) Normalize() [][]float64 {
 	normalized := make([][]float64, len(h.Cells))
 	var max uint64
@@ -69,267 +62,373 @@ func (h *HeatMap) Normalize() [][]float64 {
 			normalized[y][x] = float64(h.Cells[y][x].Load()) / maxFloat
 		}
 	}
-
 	return normalized
 }
 
-func (h *HeatMap) Save() error {
-	if err := os.MkdirAll("./model", 0755); err != nil {
-		return fmt.Errorf("create model directory: %w", err)
-	}
-
-	data := make([][]uint64, len(h.Cells))
-	for y := range h.Cells {
-		data[y] = make([]uint64, len(h.Cells[y]))
-		for x := range h.Cells[y] {
-			data[y][x] = h.Cells[y][x].Load()
-		}
-	}
-
-	file, err := os.Create(filepath.Join(".", "model", "heatmap.json"))
-	if err != nil {
-		return fmt.Errorf("create heatmap file: %w", err)
-	}
-	defer file.Close()
-
-	if err := json.NewEncoder(file).Encode(data); err != nil {
-		return fmt.Errorf("encode heatmap: %w", err)
-	}
-
-	return nil
+// StepCounts хранит счётчики попаданий по шагам.
+//
+// counts[(step-1)*n*n + y*n + x] — сколько раз клетка (x,y) была занята
+// ровно на шаге step. reach[step-1] — сколько досок вообще дошли до шага step.
+// Такая схема позволяет считать условные вероятности p(cell | step), а не
+// смешивать шаги с разным числом поставленных ферзей.
+type StepCounts struct {
+	size   int
+	steps  int
+	counts []atomic.Uint64
+	reach  []atomic.Uint64
 }
 
-func (h *HeatMap) Upload() error {
-	file, err := os.Open(filepath.Join(".", "model", "heatmap.json"))
-	if err != nil {
-		return fmt.Errorf("open heatmap file: %w", err)
+func NewStepCounts(size int) *StepCounts {
+	if size < 0 {
+		size = 0
 	}
-	defer file.Close()
-
-	var data [][]uint64
-	if err := json.NewDecoder(file).Decode(&data); err != nil {
-		return fmt.Errorf("decode heatmap: %w", err)
+	return &StepCounts{
+		size:   size,
+		steps:  size,
+		counts: make([]atomic.Uint64, size*size*size),
+		reach:  make([]atomic.Uint64, size),
 	}
+}
 
-	cells := make([][]atomic.Uint64, len(data))
-	for y := range data {
-		cells[y] = make([]atomic.Uint64, len(data[y]))
-		for x, value := range data[y] {
-			cells[y][x].Store(value)
-		}
+func (s *StepCounts) Size() int  { return s.size }
+func (s *StepCounts) Steps() int { return s.steps }
+
+func (s *StepCounts) Add(step, x, y int) {
+	if s == nil || step < 1 || step > s.steps || x < 0 || x >= s.size || y < 0 || y >= s.size {
+		return
 	}
+	idx := (step-1)*s.size*s.size + y*s.size + x
+	s.counts[idx].Add(1)
+	s.reach[step-1].Add(1)
+}
 
-	h.Cells = cells
-	return nil
+func (s *StepCounts) Count(step, x, y int) uint64 {
+	if s == nil || step < 1 || step > s.steps || x < 0 || x >= s.size || y < 0 || y >= s.size {
+		return 0
+	}
+	return s.counts[(step-1)*s.size*s.size+y*s.size+x].Load()
+}
+
+func (s *StepCounts) Reach(step int) uint64 {
+	if s == nil || step < 1 || step > s.steps {
+		return 0
+	}
+	return s.reach[step-1].Load()
 }
 
 type Simulation struct {
 	Name              string
-	HeatMap           *HeatMap // все ферзи всех запусков
-	SuccessfulHeatMap *HeatMap // ферзи успешных запусков
-	FailedHeatMap     *HeatMap // ферзи неудачных запусков
-	FirstQueenSuccess *HeatMap // первый ферзь успешных запусков
+	Size              int
+	HeatMap           *HeatMap
+	SuccessfulHeatMap *HeatMap
+	FailedHeatMap     *HeatMap
+	FirstQueenSuccess *HeatMap
+	SuccessSteps      *StepCounts
+	FailedSteps       *StepCounts
 	Unique            sync.Map
 
 	BoardCount   atomic.Uint64
 	SuccessCount atomic.Uint64
 
 	outcomesMu sync.Mutex
-	outcomes   map[int8]uint64
+	outcomes   map[int]uint64
 }
 
 func NewSimulation(name string, size int) *Simulation {
 	return &Simulation{
 		Name:              name,
+		Size:              size,
 		HeatMap:           NewHeatMap(size),
 		SuccessfulHeatMap: NewHeatMap(size),
 		FailedHeatMap:     NewHeatMap(size),
 		FirstQueenSuccess: NewHeatMap(size),
-		outcomes:          make(map[int8]uint64),
+		SuccessSteps:      NewStepCounts(size),
+		FailedSteps:       NewStepCounts(size),
+		outcomes:          make(map[int]uint64),
 	}
 }
 
-// Run выполняет count независимых запусков.
-// makeBoard должен каждый раз создавать новую доску.
+// Run выполняет count независимых случайных расстановок.
+//
+// simulate обязан использовать переданный rng: это делает прогон
+// воспроизводимым и не создаёт гонок за глобальный rand.
 func (s *Simulation) Run(
 	count int,
 	workers int,
+	seed int64,
 	makeBoard func() *engine.Board,
-	simulate func(*engine.Board),
-) {
+	simulate func(*engine.Board, *rand.Rand),
+) error {
 	if count <= 0 || workers <= 0 {
-		return
+		return fmt.Errorf("count и workers должны быть положительными")
+	}
+	if s == nil || s.Size <= 0 {
+		return fmt.Errorf("симуляция не инициализирована")
+	}
+	if makeBoard == nil || simulate == nil {
+		return fmt.Errorf("makeBoard и simulate не должны быть nil")
+	}
+	if workers > count {
+		workers = count
 	}
 
-	jobs := make(chan struct{}, workers)
+	jobs := make(chan int, workers)
 	var wg sync.WaitGroup
 
-	for i := 0; i < workers; i++ {
+	for w := range workers {
 		wg.Add(1)
-
-		go func() {
+		go func(worker int) {
 			defer wg.Done()
 
-			for range jobs {
+			for index := range jobs {
+				// Сид зависит от номера прогона, а не от воркера:
+				// результат не зависит от планировщика goroutine.
+				rng := rand.New(rand.NewSource(seed + int64(index)*2654435761))
 				board := makeBoard()
-				simulate(board)
+				simulate(board, rng)
 
 				s.BoardCount.Add(1)
+				success := int(board.Step) == len(board.Cells)
 
 				s.outcomesMu.Lock()
-				s.outcomes[board.Step]++
+				s.outcomes[int(board.Step)]++
 				s.outcomesMu.Unlock()
 
-				if int(board.Step) == len(board.Cells) {
+				if success {
 					s.SuccessCount.Add(1)
 					s.SuccessfulHeatMap.AddBoard(board)
-					s.FirstQueenSuccess.AddFirstQueen(board)
+					if len(board.Ranking) > 0 {
+						first := board.Ranking[0]
+						s.FirstQueenSuccess.AddCell(int(first.X), int(first.Y))
+					}
 				} else {
 					s.FailedHeatMap.AddBoard(board)
 				}
-
 				s.HeatMap.AddBoard(board)
 
-				key := canonicalKey(board)
-				s.Unique.LoadOrStore(key, struct{}{})
+				for i, queen := range board.Ranking {
+					step := i + 1
+					if success {
+						s.SuccessSteps.Add(step, int(queen.X), int(queen.Y))
+					} else {
+						s.FailedSteps.Add(step, int(queen.X), int(queen.Y))
+					}
+				}
+
+				if success {
+					// Уникальность имеет смысл только для полных расстановок:
+					// частичные доски разных прогонов слишком легко совпадают.
+					s.Unique.LoadOrStore(canonicalKey(board), struct{}{})
+				}
 			}
-		}()
+		}(w)
 	}
 
-	for i := 0; i < count; i++ {
-		jobs <- struct{}{}
+	for i := range count {
+		jobs <- i
 	}
-
 	close(jobs)
 	wg.Wait()
+
+	return nil
 }
 
-// DifferenceHeatMap отдельно нормализует карты успешных и неудачных запусков,
-// затем вычитает неудачную карту из успешной.
+// SuccessWeights возвращает пошаговые веса успешных расстановок в [0,1].
 //
-// Нормализованные значения лежат в диапазоне [0, 1].
-// Отрицательная разность обрезается до 0, так как результат хранится в uint64.
-// Для сохранения дробной части разность умножается на differenceScale.
-func (s *Simulation) DifferenceHeatMap() [][]uint64 {
-	totalRuns := s.BoardCount.Load()
-	successRuns := s.SuccessCount.Load()
-	failedRuns := totalRuns - successRuns
-
-	size := len(s.SuccessfulHeatMap.Cells)
-	rawDiff := make([][]float64, size)
-
-	if successRuns == 0 || failedRuns == 0 {
-		return make([][]uint64, size)
+// p(step, cell) = count(step, cell) / reach(step).
+// Деление на reach, а не на общее число прогонов, убирает смешение
+// пространственного эффекта с глубиной расстановки.
+func (s *Simulation) SuccessWeights() ([][][]float64, error) {
+	if s == nil || s.Size <= 0 {
+		return nil, fmt.Errorf("симуляция не инициализирована")
+	}
+	if s.SuccessCount.Load() == 0 {
+		return nil, fmt.Errorf("нет успешных прогонов: веса успехов не определены")
 	}
 
-	var minDiff, maxDiff float64
-	first := true
-
-	for y := 0; y < size; y++ {
-		rowSize := len(s.SuccessfulHeatMap.Cells[y])
-		rawDiff[y] = make([]float64, rowSize)
-
-		for x := 0; x < rowSize; x++ {
-			successProb := float64(s.SuccessfulHeatMap.Cells[y][x].Load()) / float64(successRuns)
-			failedProb := float64(s.FailedHeatMap.Cells[y][x].Load()) / float64(failedRuns)
-
-			diff := successProb - failedProb
-			rawDiff[y][x] = diff
-
-			if first || diff < minDiff {
-				minDiff = diff
-			}
-			if first || diff > maxDiff {
-				maxDiff = diff
-			}
-			first = false
+	n := s.Size
+	weights := make([][][]float64, n)
+	for step := 1; step <= n; step++ {
+		reach := s.SuccessSteps.Reach(step)
+		if reach == 0 {
+			return nil, fmt.Errorf("на шаг %d не дошёл ни один успешный прогон", step)
 		}
-	}
-
-	result := make([][]uint64, size)
-	span := maxDiff - minDiff
-
-	// baseline ∈ (0, 1): насколько сильно мы доверяем разнице.
-	// 0.3 означает, что даже самая «неудачная» клетка получит вес 0.3, а лучшая — 1.0.
-	const baseline = 0.3
-
-	for y := 0; y < size; y++ {
-		rowSize := len(rawDiff[y])
-		result[y] = make([]uint64, rowSize)
-
-		for x := 0; x < rowSize; x++ {
-			var norm float64
-			if span > 0 {
-				// Переводим diff из [minDiff, maxDiff] в [baseline, 1.0]
-				norm = baseline + (1.0-baseline)*((rawDiff[y][x]-minDiff)/span)
-			} else {
-				norm = 1.0
+		row := make([][]float64, n)
+		maxP := 0.0
+		for y := range n {
+			row[y] = make([]float64, n)
+			for x := range n {
+				p := float64(s.SuccessSteps.Count(step, x, y)) / float64(reach)
+				row[y][x] = p
+				if p > maxP {
+					maxP = p
+				}
 			}
-			result[y][x] = uint64(norm*float64(differenceScale) + 0.5)
 		}
+		// Приводим карту шага к [0,1] с максимумом 1: без этого
+		// динамическая нижняя граница веса почти полностью подавляет карту.
+		if maxP > 0 {
+			for y := range n {
+				for x := range n {
+					row[y][x] /= maxP
+				}
+			}
+		}
+		weights[step-1] = row
 	}
-
-	return result
+	return weights, nil
 }
-func DifferenceToHeatMap(diff [][]uint64) *HeatMap {
-	hm := NewHeatMap(len(diff))
 
-	for y, row := range diff {
-		if y >= len(hm.Cells) {
-			break
-		}
-		if len(row) != len(hm.Cells[y]) {
-			hm.Cells[y] = make([]atomic.Uint64, len(row))
-		}
-		for x, value := range row {
-			hm.Cells[y][x].Store(value)
-		}
+// DifferenceWeights считает контраст успешных и неудачных расстановок
+// и нормирует его в [0,1] отдельно для каждого шага.
+//
+// pS = (countS + alpha/N) / (reachS + alpha)
+// pF = (countF + alpha/N) / (reachF + alpha)
+// d  = pS - pF
+// w  = (d - min(d)) / (max(d) - min(d))
+//
+// alpha — сглаживание, N = n*n. Если на шаге нет одной из групп, берутся
+// веса предыдущего шага; для последнего шага это ожидаемая ситуация,
+// потому что неудачный прогон не доходит до n ферзей.
+func (s *Simulation) DifferenceWeights(alpha float64) ([][][]float64, error) {
+	if s == nil || s.Size <= 0 {
+		return nil, fmt.Errorf("симуляция не инициализирована")
+	}
+	if s.SuccessCount.Load() == 0 {
+		return nil, fmt.Errorf("нет успешных прогонов: контраст не определен")
+	}
+	if failed := s.BoardCount.Load() - s.SuccessCount.Load(); failed == 0 {
+		return nil, fmt.Errorf("нет неудачных прогонов: контраст не определен")
+	}
+	if alpha < 0 {
+		return nil, fmt.Errorf("alpha не должна быть отрицательной")
 	}
 
-	return hm
+	n := s.Size
+	weights := make([][][]float64, n)
+	prev := make([][]float64, n)
+	for y := range n {
+		prev[y] = make([]float64, n)
+	}
+
+	for step := 1; step <= n; step++ {
+		reachS := s.SuccessSteps.Reach(step)
+		reachF := s.FailedSteps.Reach(step)
+
+		if reachS == 0 || reachF == 0 {
+			// Одна из групп отсутствует. Для последнего шага это норма:
+			// неудачный прогон не может дойти до n ферзей. Используем
+			// предыдущий шаг, чтобы не вводить произвольную карту.
+			row := make([][]float64, n)
+			for y := range n {
+				row[y] = append([]float64(nil), prev[y]...)
+			}
+			weights[step-1] = row
+			prev = row
+			continue
+		}
+
+		row := make([][]float64, n)
+		minD := math.Inf(1)
+		maxD := math.Inf(-1)
+		raw := make([][]float64, n)
+
+		for y := range n {
+			row[y] = make([]float64, n)
+			raw[y] = make([]float64, n)
+			for x := range n {
+				pS := (float64(s.SuccessSteps.Count(step, x, y)) + alpha/float64(n*n)) / (float64(reachS) + alpha)
+				pF := (float64(s.FailedSteps.Count(step, x, y)) + alpha/float64(n*n)) / (float64(reachF) + alpha)
+				d := pS - pF
+				raw[y][x] = d
+				if d < minD {
+					minD = d
+				}
+				if d > maxD {
+					maxD = d
+				}
+			}
+		}
+
+		span := maxD - minD
+		for y := range n {
+			for x := range n {
+				if span <= 1e-15 {
+					row[y][x] = 0.5
+				} else {
+					row[y][x] = (raw[y][x] - minD) / span
+				}
+			}
+		}
+
+		weights[step-1] = row
+		prev = row
+	}
+
+	return weights, nil
 }
+
+func (s *Simulation) uniqueCount() uint64 {
+	var count uint64
+	s.Unique.Range(func(_, _ any) bool {
+		count++
+		return true
+	})
+	return count
+}
+
+// UniqueCount — число уникальных полных расстановок с точностью до симметрий.
+func (s *Simulation) UniqueCount() uint64 { return s.uniqueCount() }
+
+// Outcomes возвращает копию распределения числа поставленных ферзей.
+func (s *Simulation) Outcomes() map[int]uint64 {
+	s.outcomesMu.Lock()
+	defer s.outcomesMu.Unlock()
+	out := make(map[int]uint64, len(s.outcomes))
+	for step, count := range s.outcomes {
+		out[step] = count
+	}
+	return out
+}
+
 func canonicalKey(board *engine.Board) string {
 	n := len(board.Cells)
 	var best string
 
-	for transform := 0; transform < 8; transform++ {
+	for transform := range 8 {
 		cells := make([]byte, n*n)
-
 		for y, row := range board.Cells {
 			for x, value := range row {
 				if value <= 0 {
 					continue
 				}
-
 				tx, ty := transformCoord(x, y, n, transform)
 				cells[ty*n+tx] = 1
 			}
 		}
-
 		key := string(cells)
 		if transform == 0 || key < best {
 			best = key
 		}
 	}
-
 	return best
 }
 
 func transformCoord(x, y, n, transform int) (int, int) {
 	switch transform {
-	case 0: // исходная
+	case 0:
 		return x, y
-	case 1: // поворот 90°
+	case 1:
 		return n - 1 - y, x
-	case 2: // поворот 180°
+	case 2:
 		return n - 1 - x, n - 1 - y
-	case 3: // поворот 270°
+	case 3:
 		return y, n - 1 - x
-	case 4: // отражение по вертикали
+	case 4:
 		return n - 1 - x, y
 	case 5:
 		return n - 1 - y, n - 1 - x
-	case 6: // отражение по горизонтали
+	case 6:
 		return x, n - 1 - y
 	default:
 		return y, x
@@ -343,21 +442,16 @@ func (s *Simulation) Print() {
 	fmt.Printf("Размер доски: %d\n", size)
 	fmt.Printf("Всего симуляций: %d\n", s.BoardCount.Load())
 	fmt.Printf("Успешных симуляций: %d\n", s.SuccessCount.Load())
-	fmt.Printf("Уникальных расстановок с учётом симметрий: %d\n", s.uniqueCount())
+	fmt.Printf("Уникальных полных расстановок с учётом симметрий: %d\n", s.uniqueCount())
 
 	fmt.Println("\nHeatmap — число попаданий ферзя в клетку:")
-
 	printHeatMap("Все ферзи во всех запусках:", s.HeatMap)
 	printHeatMap("Все ферзи в успешных запусках:", s.SuccessfulHeatMap)
 	printHeatMap("Все ферзи в неудачных запусках:", s.FailedHeatMap)
-	printDifferenceHeatMap(
-		"Разность нормализованных карт: успешные минус неудачные:",
-		s.DifferenceHeatMap(),
-	)
 	printHeatMap("Первый ферзь в успешных запусках:", s.FirstQueenSuccess)
 
 	s.outcomesMu.Lock()
-	outcomes := make(map[int8]uint64, len(s.outcomes))
+	outcomes := make(map[int]uint64, len(s.outcomes))
 	for step, count := range s.outcomes {
 		outcomes[step] = count
 	}
@@ -365,26 +459,14 @@ func (s *Simulation) Print() {
 
 	steps := make([]int, 0, len(outcomes))
 	for step := range outcomes {
-		steps = append(steps, int(step))
+		steps = append(steps, step)
 	}
 	sort.Ints(steps)
 
 	fmt.Println("\nРезультаты по количеству ферзей:")
 	for _, step := range steps {
-		count := outcomes[int8(step)]
-		fmt.Printf("Ферзей: %d\tЗапусков: %d\n", step, count)
+		fmt.Printf("Ферзей: %d\tЗапусков: %d\n", step, outcomes[step])
 	}
-}
-
-func (s *Simulation) uniqueCount() uint64 {
-	var count uint64
-
-	s.Unique.Range(func(_, _ any) bool {
-		count++
-		return true
-	})
-
-	return count
 }
 
 func heatColor(t float64) (r, g, b int) {
@@ -416,7 +498,6 @@ func heatColor(t float64) (r, g, b int) {
 	r = int(float64(left[0]) + fraction*float64(right[0]-left[0]))
 	g = int(float64(left[1]) + fraction*float64(right[1]-left[1]))
 	b = int(float64(left[2]) + fraction*float64(right[2]-left[2]))
-
 	return r, g, b
 }
 
@@ -425,10 +506,9 @@ func printHeatMap(title string, h *HeatMap) {
 
 	maxCount := uint64(0)
 	cellWidth := 1
-
-	for _, row := range h.Cells {
-		for _, cell := range row {
-			value := cell.Load()
+	for y := range h.Cells {
+		for x := range h.Cells[y] {
+			value := h.Cells[y][x].Load()
 			if value > maxCount {
 				maxCount = value
 			}
@@ -440,59 +520,15 @@ func printHeatMap(title string, h *HeatMap) {
 
 	useColor := os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
 
-	for _, row := range h.Cells {
-		for x, cell := range row {
+	for y := range h.Cells {
+		for x := range h.Cells[y] {
 			if x > 0 {
 				fmt.Print(" ")
 			}
-
-			value := cell.Load()
+			value := h.Cells[y][x].Load()
 			text := fmt.Sprintf("%*d", cellWidth, value)
-
 			if useColor && maxCount > 0 {
 				r, g, b := heatColor(float64(value) / float64(maxCount))
-				fmt.Printf("\x1b[38;2;%d;%d;%dm%s\x1b[0m", r, g, b, text)
-			} else {
-				fmt.Print(text)
-			}
-		}
-		fmt.Println()
-	}
-}
-
-func printDifferenceHeatMap(title string, cells [][]uint64) {
-	fmt.Println("\n" + title)
-
-	cellWidth := 1
-	var maxVal uint64
-
-	for _, row := range cells {
-		for _, value := range row {
-			if value > maxVal {
-				maxVal = value
-			}
-			if width := len(fmt.Sprint(value)); width > cellWidth {
-				cellWidth = width
-			}
-		}
-	}
-
-	useColor := os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
-
-	for _, row := range cells {
-		for x, value := range row {
-			if x > 0 {
-				fmt.Print(" ")
-			}
-
-			text := fmt.Sprintf("%*d", cellWidth, value)
-
-			if useColor {
-				var intensity float64
-				if maxVal > 0 {
-					intensity = float64(value) / float64(maxVal)
-				}
-				r, g, b := heatColor(intensity)
 				fmt.Printf("\x1b[38;2;%d;%d;%dm%s\x1b[0m", r, g, b, text)
 			} else {
 				fmt.Print(text)

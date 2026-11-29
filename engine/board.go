@@ -2,15 +2,23 @@ package engine
 
 import (
 	"fmt"
-	"strconv"
 )
 
+// Board хранит расстановку ферзей.
+//
+// Соглашение о значениях клеток:
+//
+//	0  — клетка свободна;
+//
+// -1  — клетка атакована;
+// >0  — номер хода, которым в клетку поставлен ферзь.
 type Board struct {
 	Cells   [][]int8
 	Step    int8
 	Ranking []Coordinate
 }
 
+// InitBoard создаёт пустую доску size×size.
 func InitBoard(size int) *Board {
 	b := &Board{}
 	b.Cells = make([][]int8, size)
@@ -20,27 +28,26 @@ func InitBoard(size int) *Board {
 	return b
 }
 
+// Print печатает доску в терминал.
 func (b *Board) Print() {
 	for _, row := range b.Cells {
 		fmt.Println("")
 		fmt.Print("|")
 		for _, col := range row {
-			if col == 0 {
+			switch {
+			case col == 0:
 				fmt.Print(" |")
-			} else if col == -1 {
+			case col == -1:
 				fmt.Print("x|")
-			} else {
-				if col > 9 {
-					fmt.Print(strconv.Itoa(int(col)) + "|")
-				} else {
-					fmt.Print(strconv.Itoa(int(col)) + "|")
-				}
+			default:
+				fmt.Printf("%d|", col)
 			}
 		}
 	}
 	fmt.Println()
 }
 
+// Set записывает значение в клетку и добавляет ферзя в Ranking.
 func (b *Board) Set(x, y, value int8) {
 	b.Cells[y][x] = value
 	if value > 0 {
@@ -48,40 +55,59 @@ func (b *Board) Set(x, y, value int8) {
 	}
 }
 
+// DrawAttackedLine помечает строку, столбец и диагонали, которые атакует ферзь.
 func (b *Board) DrawAttackedLine(x, y int) {
-	for i := 0; i < len(b.Cells); i++ {
-		for j := 0; j < len(b.Cells); j++ {
-			if (i == y || j == x) && !(i == y && j == x) {
-				b.Cells[i][j] = -1
+	n := len(b.Cells)
+
+	for j := range n {
+		if j != x {
+			b.Cells[y][j] = -1
+		}
+	}
+	for i := range n {
+		if i != y {
+			b.Cells[i][x] = -1
+		}
+	}
+
+	for i, j := y+1, x+1; i < n && j < n; i, j = i+1, j+1 {
+		b.Cells[i][j] = -1
+	}
+	for i, j := y-1, x+1; i >= 0 && j < n; i, j = i-1, j+1 {
+		b.Cells[i][j] = -1
+	}
+	for i, j := y-1, x-1; i >= 0 && j >= 0; i, j = i-1, j-1 {
+		b.Cells[i][j] = -1
+	}
+	for i, j := y+1, x-1; i < n && j >= 0; i, j = i+1, j-1 {
+		b.Cells[i][j] = -1
+	}
+}
+
+// EmptyCellsCount возвращает число свободных клеток.
+// Возвращается int, потому что на доске 20×20 свободных клеток до 400,
+// а int8 переполняется уже на 128.
+func (b *Board) EmptyCellsCount() int {
+	count := 0
+	for _, row := range b.Cells {
+		for _, cell := range row {
+			if cell == 0 {
+				count++
 			}
 		}
 	}
-	i := y + 1
-	j := x + 1
-	for i < len(b.Cells) && j < len(b.Cells) {
-		b.Cells[i][j] = -1
-		j++
-		i++
+	return count
+}
+
+// EmptyCells возвращает список свободных клеток в порядке обхода строк.
+func (b *Board) EmptyCells() []Coordinate {
+	crd := make([]Coordinate, 0, len(b.Cells)*len(b.Cells))
+	for y, row := range b.Cells {
+		for x, cell := range row {
+			if cell == 0 {
+				crd = append(crd, Coordinate{int8(x), int8(y)})
+			}
+		}
 	}
-	i = y - 1
-	j = x + 1
-	for i >= 0 && j < len(b.Cells) {
-		b.Cells[i][j] = -1
-		j++
-		i--
-	}
-	i = y - 1
-	j = x - 1
-	for i >= 0 && j >= 0 {
-		b.Cells[i][j] = -1
-		j--
-		i--
-	}
-	i = y + 1
-	j = x - 1
-	for i < len(b.Cells) && j >= 0 {
-		b.Cells[i][j] = -1
-		j--
-		i++
-	}
+	return crd
 }

@@ -10,16 +10,31 @@ type Coordinate struct {
 	Y int8
 }
 
-func (b *Board) SimRandom() *Board {
-	for {
-		if b.Step == int8(len(b.Cells)) {
+// SimRandom выполняет случайную последовательную расстановку ферзей.
+// На каждом шаге равномерно выбирается одна из свободных клеток.
+// Выбор сделан резервуарной выборкой, чтобы не выделять срез всех
+// свободных клеток на каждом шаге.
+func (b *Board) SimRandom(rng *rand.Rand) *Board {
+	if rng == nil {
+		rng = rand.New(rand.NewSource(1))
+	}
+	for int(b.Step) < len(b.Cells) {
+		free := 0
+		var choose Coordinate
+		for y, row := range b.Cells {
+			for x, cell := range row {
+				if cell != 0 {
+					continue
+				}
+				free++
+				if rng.Intn(free) == 0 {
+					choose = Coordinate{X: int8(x), Y: int8(y)}
+				}
+			}
+		}
+		if free == 0 {
 			break
 		}
-		empty := b.EmptyCells()
-		if len(empty) == 0 {
-			break
-		}
-		choose := empty[rand.Intn(len(empty))]
 		b.Step++
 		b.Set(choose.X, choose.Y, b.Step)
 		b.DrawAttackedLine(int(choose.X), int(choose.Y))
@@ -27,31 +42,8 @@ func (b *Board) SimRandom() *Board {
 	return b
 }
 
-func (b *Board) EmptyCellsCount() int8 {
-	var count int8
-	for _, row := range b.Cells {
-		for _, cell := range row {
-			if cell == 0 {
-				count++
-			}
-		}
-	}
-	return count
-}
-
-func (b *Board) EmptyCells() []Coordinate {
-	var Crd []Coordinate
-	for y, row := range b.Cells {
-		for x, cell := range row {
-			if cell == 0 {
-				Crd = append(Crd, Coordinate{int8(x), int8(y)})
-			}
-		}
-	}
-	return Crd
-}
-
 // SimAnnealing ищет расстановку методом имитации отжига.
+// Метод не используется в основном эксперименте и оставлен как отдельный решатель.
 func (b *Board) SimAnnealing(
 	rng *rand.Rand,
 	iterations int,
@@ -63,7 +55,6 @@ func (b *Board) SimAnnealing(
 		return b
 	}
 
-	// Для каждого столбца храним строку, в которой стоит кандидат.
 	rows := make([]int, n)
 	for col := range rows {
 		rows[col] = rng.Intn(n)
@@ -71,11 +62,9 @@ func (b *Board) SimAnnealing(
 
 	bestRows := append([]int(nil), rows...)
 	bestConflicts := countConflicts(rows)
-
 	currentConflicts := bestConflicts
 
-	for i := 0; i < iterations; i++ {
-		// Плавное охлаждение от startTemp до endTemp.
+	for i := range iterations {
 		progress := float64(i) / float64(iterations-1)
 		if iterations == 1 {
 			progress = 1
@@ -116,9 +105,6 @@ func (b *Board) SimAnnealing(
 		}
 	}
 
-	// Записываем в Board только взаимно безопасные ферзи.
-	// Если полного решения не найдено, получится допустимая
-	// частичная расстановка.
 	b.Step = 0
 	b.Ranking = nil
 	for y := range b.Cells {
@@ -129,7 +115,6 @@ func (b *Board) SimAnnealing(
 
 	for col, row := range bestRows {
 		safe := true
-
 		for _, queen := range b.Ranking {
 			qx, qy := int(queen.X), int(queen.Y)
 			if qy == row || abs(col-qx) == abs(row-qy) {
@@ -137,14 +122,12 @@ func (b *Board) SimAnnealing(
 				break
 			}
 		}
-
 		if safe {
 			b.Step++
 			b.Set(int8(col), int8(row), b.Step)
 		}
 	}
 
-	// Отмечаем атакованные клетки после установки всех ферзей.
 	for _, queen := range b.Ranking {
 		b.DrawAttackedLine(int(queen.X), int(queen.Y))
 	}
@@ -154,18 +137,15 @@ func (b *Board) SimAnnealing(
 
 func countConflicts(rows []int) int {
 	conflicts := 0
-
-	for col1 := 0; col1 < len(rows); col1++ {
+	for col1 := range len(rows) {
 		for col2 := col1 + 1; col2 < len(rows); col2++ {
 			sameRow := rows[col1] == rows[col2]
 			sameDiagonal := abs(col1-col2) == abs(rows[col1]-rows[col2])
-
 			if sameRow || sameDiagonal {
 				conflicts++
 			}
 		}
 	}
-
 	return conflicts
 }
 
